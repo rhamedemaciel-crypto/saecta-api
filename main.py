@@ -227,40 +227,70 @@ async def receber_avaliacao(
     gabarito: UploadFile = File(...),
     questoes: List[UploadFile] = File(...)
 ):
-    print(f"\n📥 SAECTA: Buscando dados do Aluno {aluno_id}...")
+    print(f"\n📥 SAECTA: Iniciando processamento para a matrícula {aluno_id}...")
     
-    # 1. Busca o aluno no MongoDB pela matrícula
+    # 1. Busca de Entidade no Banco de Dados
+    # Esta seção localiza o registro do aluno no MongoDB utilizando a matrícula fornecida.
     aluno = await Student.find_one(Student.matricula == aluno_id)
     if not aluno:
-        return {"status": "erro", "mensagem": f"Aluno com matrícula {aluno_id} não cadastrado."}
+        return {"status": "erro", "mensagem": f"Aluno com matrícula {aluno_id} não localizado no sistema."}
 
-    # 2. Processa os arquivos (sua lógica OpenCV)
+    # 2. Persistência Local de Arquivos
+    # Salva a imagem recebida em disco para que o algoritmo do OpenCV possa processá-la.
     caminho_gabarito = os.path.join(UPLOAD_DIR, f"{aluno_id}_gabarito.jpg")
     with open(caminho_gabarito, "wb") as f:
         f.write(await gabarito.read())
-    
-    # Aciona o cérebro da Visão Computacional
-    resultado_visao = extrair_dados_gabarito(caminho_gabarito)
         
     for i, file in enumerate(questoes):
         caminho_q = os.path.join(UPLOAD_DIR, f"{aluno_id}_questao_p{i+1}.jpg")
         with open(caminho_q, "wb") as f:
             f.write(await file.read())
 
-    # 3. MÁGICA: Salva a correção no histórico do aluno no Banco de Dados
+    # 3. Extração de Dados via Visão Computacional
+    # Invoca a rotina de detecção para extrair as alternativas assinaladas na imagem.
+    resultado_visao = extrair_dados_gabarito(caminho_gabarito)
+
+    # 4. Cálculo de Desempenho e Notas
+    # Define as respostas corretas oficiais e compara com a extração do OpenCV.
+    gabarito_oficial = {
+        "1": "A", "2": "B", "3": "C", "4": "D", "5": "A" # Molde temporário para testes
+    }
+
+    acertos = 0
+    total_questoes = len(gabarito_oficial)
+
+    if isinstance(resultado_visao, dict):
+        for questao, resposta_aluno in resultado_visao.items():
+            if questao in gabarito_oficial and gabarito_oficial[questao] == resposta_aluno:
+                acertos += 1
+
+    # Calcula a nota final proporcionalizada na escala de 0 a 10.
+    nota_final = (acertos / total_questoes) * 10 if total_questoes > 0 else 0
+
+    # 5. Atualização de Histórico Acadêmico
+    # Estrutura o objeto de avaliação e anexa ao registro do aluno no MongoDB.
     nova_prova = {
-        "data_correcao": "2026-02-20", 
-        "respostas": resultado_visao,
-        "total_questoes": len(resultado_visao) if isinstance(resultado_visao, dict) else 0
+        "data_correção": "2026-02-23", 
+        "respostas_aluno": resultado_visao,
+        "gabarito_oficial": gabarito_oficial,
+        "acertos": acertos,
+        "total_questoes": total_questoes,
+        "nota_final": round(nota_final, 2) # Limita a precisão a duas casas decimais
     }
     
     aluno.avaliacoes.append(nova_prova)
-    await aluno.save() # Persiste no MongoDB
+    await aluno.save() 
 
+    # 6. Resposta da API
+    # Devolve o panorama da operação ao cliente.
     return {
         "status": "sucesso",
         "aluno_nome": aluno.nome,
         "matricula": aluno.matricula,
-        "respostas_extraidas": resultado_visao,
-        "mensagem": "Resultado salvo no histórico do aluno com sucesso!"
+        "desempenho": {
+            "acertos": acertos,
+            "total_questoes": total_questoes,
+            "nota_final": round(nota_final, 2)
+        },
+        "mensagem": "Avaliação processada e registrada com sucesso."
     }
