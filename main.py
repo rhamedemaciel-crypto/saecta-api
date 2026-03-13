@@ -10,6 +10,12 @@ from routers import students
 from routers import students, course_classes
 from models.student import Student
 from models.course_class import CourseClass
+from models.institution import Institution
+from models.subject import Subject
+from models.question import Question
+from models.assessment import Assessment
+from routers import instituitions
+from fastapi.middleware.cors import CORSMiddleware
 
 # Pasta onde as fotos reais do scanner serão salvas
 UPLOAD_DIR = "uploads"
@@ -24,9 +30,19 @@ async def lifespan(app: FastAPI):
     cliente = AsyncIOMotorClient("mongodb://localhost:27017")
     banco_de_dados = cliente.saecta_db
     
-    # Inicializa o Beanie e registra os nossos modelos
-    await init_beanie(database=banco_de_dados, document_models=[Student, CourseClass])
-    print("✅ Banco de dados conectado e Modelos (Alunos/Turmas) carregados!")
+    # Inicializa o Beanie e registra TODOS os nossos modelos
+    await init_beanie(
+        database=banco_de_dados, 
+        document_models=[
+            Student, 
+            CourseClass,
+            Institution,    
+            Subject,        
+            Question,       
+            Assessment      
+        ]
+    )
+    print("✅ Banco de dados conectado e Modelos atualizados carregados!")
     
     yield # O servidor fica rodando aqui...
     
@@ -41,8 +57,17 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan # <--- Aqui nós injetamos o banco de dados!
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+
+)
 app.include_router(students.router)
 app.include_router(course_classes.router)
+app.include_router(instituitions.router)
 
 # ---------------------------------------------------------
 # CÉREBRO DA VISÃO COMPUTACIONAL (OPENCV) - VERSÃO FINAL
