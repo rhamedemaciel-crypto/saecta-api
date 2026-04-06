@@ -8,5 +8,7 @@ class CourseClass(Document):
     turno: str = Field(..., description="MATUTINO, VESPERTINO ou NOTURNO")
     coordenador_id: Optional[str] = None
 
+    instituicao_id: Optional[str] = Field(default=None, description="ID da Escola/Instituição")
+
     class Settings:
         name = "classes"
